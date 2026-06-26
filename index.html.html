@@ -1,0 +1,1256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KCCA Clinical Lab Order & Dx Verifier</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/alpinejs/3.13.5/cdn.min.js" defer></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <!-- ═══ FIREBASE SDK ═══ -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, set, onValue, remove, update }
+      from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+ const firebaseConfig = {
+     apiKey: "AIzaSyAfNs1WX_2FojAoadMKQn73smdkWBU9nJw",
+     authDomain: "pjct-b9c6c.firebaseapp.com",
+     databaseURL: "https://pjct-b9c6c-default-rtdb.firebaseio.com",
+     projectId: "pjct-b9c6c",
+     storageBucket: "pjct-b9c6c.firebasestorage.app",
+     messagingSenderId: "474745405702",
+     appId: "1:474745405702:web:eddcce949e87d52e4e5e87",
+     measurementId: "G-QC37ZRRQ4K"
+   };
+
+    const firebaseApp = initializeApp(firebaseConfig);
+    const db         = getDatabase(firebaseApp);
+
+    // Expone helpers al scope global para Alpine
+    window._fb = {
+      // Lee en tiempo real y llama callback(data) cuando cambia
+      listen(path, callback) {
+        onValue(ref(db, path), snap => callback(snap.val()));
+      },
+      // Escribe / sobreescribe un nodo completo
+      set(path, data) {
+        return set(ref(db, path), data);
+      },
+      // Borra un nodo
+      remove(path) {
+        return remove(ref(db, path));
+      },
+      // Actualiza campos específicos (merge parcial)
+      update(path, data) {
+        return update(ref(db, path), data);
+      },
+    };
+
+    // Señal para Alpine: Firebase listo
+    window.dispatchEvent(new Event("firebase-ready"));
+  </script>
+
+  <style>
+    :root {
+      --navy:#0B1E3D; --teal:#0D7377; --teal-l:#14A8AE; --teal-xl:#E3F7F8;
+      --slate:#475569; --mist:#F0F4F8; --white:#FFFFFF; --border:#CBD5E1;
+      --green:#16A34A; --green-l:#DCFCE7; --amber:#B45309; --amber-l:#FEF3C7;
+      --red:#DC2626; --red-l:#FEE2E2;
+      --shadow-sm:0 1px 3px rgba(0,0,0,.08); --shadow-md:0 4px 16px rgba(0,0,0,.10);
+      --radius:8px; --radius-lg:12px;
+    }
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    body{font-family:'Inter',sans-serif;background:var(--mist);color:#1E293B;min-height:100vh;font-size:14px;line-height:1.5}
+
+    /* ── Firebase status bar ── */
+    .fb-status{display:flex;align-items:center;gap:8px;padding:6px 24px;font-size:12px;font-weight:600;letter-spacing:.04em;border-bottom:1px solid rgba(255,255,255,.08)}
+    .fb-status.connecting{background:#1E3A5F;color:#93C5FD}
+    .fb-status.connected{background:#064E3B;color:#6EE7B7}
+    .fb-status.error{background:#7F1D1D;color:#FCA5A5}
+    .fb-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+    .fb-dot.connecting{background:#60A5FA;animation:pulse 1.2s infinite}
+    .fb-dot.connected{background:#34D399}
+    .fb-dot.error{background:#F87171}
+    @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+
+    /* ── Setup banner (shown when config not yet filled in) ── */
+    .setup-banner{background:#FFF7ED;border:1.5px solid #FCD34D;border-radius:var(--radius-lg);padding:18px 22px;margin-bottom:20px}
+    .setup-banner h3{color:#92400E;font-size:14px;font-weight:700;margin-bottom:8px}
+    .setup-banner ol{padding-left:18px;color:#78350F;font-size:13px;line-height:2}
+    .setup-banner code{background:#FEF3C7;padding:1px 6px;border-radius:4px;font-family:'JetBrains Mono',monospace;font-size:12px}
+
+    /* Navbar */
+    .navbar{background:var(--navy);padding:0;position:sticky;top:0;z-index:100;box-shadow:0 2px 12px rgba(0,0,0,.25)}
+    .navbar-inner{padding:0 24px;height:60px;display:flex;align-items:center;justify-content:space-between}
+    .navbar-brand{display:flex;align-items:center;gap:14px}
+    .navbar-logo{height:38px;border-radius:6px;border:1px solid rgba(255,255,255,.15)}
+    .navbar-title{color:var(--white);font-size:15px;font-weight:600;letter-spacing:.01em;line-height:1.2}
+    .navbar-title span{display:block;font-size:11px;font-weight:400;color:var(--teal-l);letter-spacing:.05em;text-transform:uppercase}
+    .navbar-tabs{display:flex;gap:4px}
+    .nav-tab{padding:6px 18px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;border:none;transition:all .15s;background:transparent;color:rgba(255,255,255,.65)}
+    .nav-tab:hover{background:rgba(255,255,255,.08);color:#fff}
+    .nav-tab.active{background:var(--teal);color:#fff;box-shadow:0 0 0 1px var(--teal-l)}
+
+    /* Sub-tabs */
+    .sub-tabs{display:flex;gap:4px;margin-bottom:20px;background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:4px;width:fit-content}
+    .sub-tab{padding:7px 18px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;border:none;background:transparent;color:var(--slate);transition:all .15s}
+    .sub-tab:hover{background:var(--mist)}
+    .sub-tab.active{background:var(--teal);color:#fff}
+
+    /* Layout */
+    .main{max-width:1100px;margin:32px auto;padding:0 20px}
+
+    /* Cards */
+    .card{background:var(--white);border-radius:var(--radius-lg);box-shadow:var(--shadow-sm);border:1px solid var(--border);padding:24px;margin-bottom:20px}
+    .card-title{font-size:15px;font-weight:700;color:var(--navy);margin-bottom:18px;display:flex;align-items:center;gap:8px}
+    .card-title .icon{width:28px;height:28px;background:var(--teal-xl);border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--teal);font-size:14px}
+
+    /* Search Grid */
+    .search-grid{display:grid;grid-template-columns:1fr 220px 120px;gap:12px;align-items:end}
+
+    /* Form */
+    .field{position:relative}
+    .field label{display:block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--slate);margin-bottom:6px}
+    .input,.select{width:100%;padding:10px 14px;border:1.5px solid var(--border);border-radius:var(--radius);font-size:14px;font-family:inherit;color:#1E293B;background:#fff;transition:border-color .15s,box-shadow .15s;outline:none}
+    .input:focus,.select:focus{border-color:var(--teal);box-shadow:0 0 0 3px rgba(13,115,119,.12)}
+    .input::placeholder{color:#94A3B8}
+    .input.mono{font-family:'JetBrains Mono',monospace;font-size:13px}
+
+    /* Autocomplete */
+    .autocomplete-box{position:absolute;top:calc(100% + 4px);left:0;right:0;background:#fff;border:1.5px solid var(--teal);border-radius:var(--radius);box-shadow:var(--shadow-md);z-index:200;max-height:280px;overflow-y:auto}
+    .autocomplete-item{padding:10px 14px;cursor:pointer;display:flex;align-items:center;gap:10px;transition:background .1s;border-bottom:1px solid #F1F5F9}
+    .autocomplete-item:last-child{border-bottom:none}
+    .autocomplete-item:hover{background:var(--teal-xl)}
+    .ac-code{font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:500;color:var(--teal);background:var(--teal-xl);padding:2px 7px;border-radius:4px;flex-shrink:0}
+    .ac-desc{font-size:13px;color:#334155}
+    .ac-empty{padding:14px;text-align:center;color:var(--slate);font-size:13px}
+
+    /* Buttons */
+    .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:10px 20px;border-radius:var(--radius);font-size:13px;font-weight:600;font-family:inherit;cursor:pointer;border:none;transition:all .15s;white-space:nowrap}
+    .btn:disabled{opacity:.45;cursor:not-allowed}
+    .btn-primary{background:var(--teal);color:#fff}
+    .btn-primary:hover:not(:disabled){background:#0a5f63}
+    .btn-ghost{background:transparent;color:var(--slate);border:1.5px solid var(--border)}
+    .btn-ghost:hover:not(:disabled){background:var(--mist);border-color:var(--slate)}
+    .btn-sm{padding:6px 12px;font-size:12px}
+    .btn-danger{background:var(--red-l);color:var(--red);border:1px solid #FECACA}
+    .btn-danger:hover:not(:disabled){background:#FECACA}
+    .btn-success-outline{background:var(--green-l);color:var(--green);border:1px solid #86EFAC}
+
+    /* Table */
+    .results-meta{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+    .results-count{font-size:12px;font-weight:600;color:var(--slate);text-transform:uppercase;letter-spacing:.05em}
+    .result-table{width:100%;border-collapse:collapse}
+    .result-table th{text-align:left;font-size:11px;font-weight:700;color:var(--slate);text-transform:uppercase;letter-spacing:.06em;padding:10px 14px;border-bottom:2px solid var(--border);background:var(--mist)}
+    .result-table th:first-child{border-radius:8px 0 0 0}
+    .result-table th:last-child{border-radius:0 8px 0 0}
+    .result-table td{padding:13px 14px;border-bottom:1px solid #F1F5F9;font-size:13px;vertical-align:middle}
+    .result-table tr:last-child td{border-bottom:none}
+    .result-table tr:hover td{background:#FAFCFF}
+
+    /* Badges */
+    .badge{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;letter-spacing:.04em}
+    .badge-green{background:var(--green-l);color:var(--green)}
+    .badge-teal{background:var(--teal-xl);color:var(--teal)}
+    .badge-amber{background:var(--amber-l);color:var(--amber)}
+    .badge-navy{background:#E8EEF7;color:var(--navy)}
+    .badge-red{background:var(--red-l);color:var(--red)}
+    .code-pill{font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:500;background:#F1F5F9;color:var(--navy);padding:3px 8px;border-radius:5px;display:inline-block}
+
+    /* Empty */
+    .empty-state{text-align:center;padding:60px 20px}
+    .empty-state .empty-icon{font-size:40px;margin-bottom:14px;opacity:.5}
+    .empty-state h3{font-size:16px;font-weight:600;color:var(--navy);margin-bottom:6px}
+    .empty-state p{font-size:13px;color:var(--slate);max-width:320px;margin:0 auto}
+
+    /* Form grid */
+    .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+    .form-grid.cols-3{grid-template-columns:1fr 1fr 1fr}
+    .full-col{grid-column:1/-1}
+
+    /* Tag Input */
+    .tag-input{display:flex;flex-wrap:wrap;gap:6px;min-height:44px;padding:6px 10px;border:1.5px solid var(--border);border-radius:var(--radius);cursor:text;background:#fff;transition:border-color .15s,box-shadow .15s;align-items:flex-start}
+    .tag-input.focused{border-color:var(--teal);box-shadow:0 0 0 3px rgba(13,115,119,.12)}
+    .tag{display:inline-flex;align-items:center;gap:5px;background:var(--teal-xl);color:var(--teal);border-radius:5px;padding:2px 8px;font-size:12px;font-weight:600;font-family:'JetBrains Mono',monospace}
+    .tag button{background:none;border:none;color:inherit;cursor:pointer;font-size:14px;line-height:1;padding:0;opacity:.6}
+    .tag button:hover{opacity:1}
+    .tag-input input{border:none;outline:none;font-size:13px;font-family:inherit;flex:1;min-width:120px;background:transparent}
+
+    /* Bundle item */
+    .bundle-item{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--mist);border-radius:var(--radius);border:1px solid var(--border);margin-bottom:8px}
+    .bundle-item .item-name{flex:1;font-weight:500;font-size:13px}
+    .bundle-item .item-code{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--teal)}
+
+    /* Entry list */
+    .entry-list{display:flex;flex-direction:column;gap:10px}
+    .entry-item{display:flex;align-items:center;gap:14px;padding:14px 18px;background:#fff;border:1px solid var(--border);border-radius:var(--radius);transition:box-shadow .15s}
+    .entry-item:hover{box-shadow:var(--shadow-sm)}
+    .entry-info{flex:1}
+    .entry-info .name{font-weight:600;font-size:14px;color:var(--navy)}
+    .entry-info .sub{font-size:12px;color:var(--slate);margin-top:3px}
+    .entry-info .dx-tags{margin-top:6px;display:flex;gap:5px;flex-wrap:wrap}
+
+    /* ICD-10 manager table */
+    .icd-table{width:100%;border-collapse:collapse}
+    .icd-table th{text-align:left;font-size:11px;font-weight:700;color:var(--slate);text-transform:uppercase;letter-spacing:.06em;padding:9px 12px;border-bottom:2px solid var(--border);background:var(--mist)}
+    .icd-table td{padding:10px 12px;border-bottom:1px solid #F1F5F9;font-size:13px;vertical-align:middle}
+    .icd-table tr:last-child td{border-bottom:none}
+    .icd-table tr:hover td{background:#FAFCFF}
+    .icd-table .edit-input{padding:5px 8px;font-size:13px;border:1.5px solid var(--teal);border-radius:5px;outline:none;font-family:inherit;width:100%}
+    .icd-table .edit-input.mono{font-family:'JetBrains Mono',monospace}
+    .source-chip{display:inline-flex;align-items:center;gap:3px;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.05em}
+    .source-built-in{background:#EDE9FE;color:#5B21B6}
+    .source-custom{background:var(--teal-xl);color:var(--teal)}
+
+    /* Section label */
+    .section-label{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--slate);padding:0 0 10px;border-bottom:1px solid var(--border);margin:24px 0 16px}
+
+    /* Alerts */
+    .alert{padding:10px 14px;border-radius:var(--radius);font-size:13px;display:flex;align-items:center;gap:8px;margin-bottom:16px}
+    .alert-info{background:var(--teal-xl);color:#065F60;border:1px solid #A7E3E5}
+    .alert-green{background:var(--green-l);color:#14532D;border:1px solid #86EFAC}
+    .alert-amber{background:var(--amber-l);color:#78350F;border:1px solid #FCD34D}
+
+    /* Search bar for ICD manager */
+    .search-bar-row{display:flex;gap:10px;align-items:center;margin-bottom:16px}
+    .search-bar-row .input{max-width:340px}
+
+    /* Saving spinner */
+    .saving-indicator{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--slate)}
+    .saving-indicator svg{animation:spin .8s linear infinite}
+    @keyframes spin{to{transform:rotate(360deg)}}
+
+    @media(max-width:720px){
+      .search-grid{grid-template-columns:1fr}
+      .form-grid,.form-grid.cols-3{grid-template-columns:1fr}
+      .navbar-title span{display:none}
+    }
+  </style>
+</head>
+<body x-data="app()" @keydown.escape.window="closeDropdowns()">
+
+  <!-- ── Firebase status bar ── -->
+  <div class="fb-status" :class="fbStatus">
+    <div class="fb-dot" :class="fbStatus"></div>
+    <span x-text="fbStatusMsg"></span>
+    <template x-if="saving">
+      <span class="saving-indicator" style="margin-left:auto">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+        Guardando…
+      </span>
+    </template>
+  </div>
+
+  <!-- Navbar -->
+  <nav class="navbar">
+    <div class="navbar-inner">
+      <div class="navbar-brand">
+        <img src="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAASABIAAD/4RXMRXhpZgAATU0AKgAAAAgABgESAAMAAAABAAEAAAEaAAUAAAABAAAAVgEbAAUAAAABAAAAXgEoAAMAAAABAAIAAAITAAMAAAABAAEAAIdpAAQAAAABAAAAZgAAAMAAAABIAAAAAQAAAEgAAAABAAeQAAAHAAAABDAyMjGRAQAHAAAABAECAwCgAAAHAAAABDAxMDCgAQADAAAAAQABAACgAgAEAAAAAQAAAMigAwAEAAAAAQAAAHikBgADAAAAAQAAAAAAAAAAAAYBAwADAAAAAQAGAAABGgAFAAAAAQAAAQ4BGwAFAAAAAQAAARYBKAADAAAAAQACAAACAQAEAAAAAQAAAR4CAgAEAAAAAQAAFKQAAAAAAAAASAAAAAEAAABIAAAAAf/Y/9sAhAABAQEBAQECAQECAwICAgMEAwMDAwQFBAQEBAQFBgUFBQUFBQYGBgYGBgYGBwcHBwcHCAgICAgJCQkJCQkJCQkJAQEBAQICAgQCAgQJBgUGCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQn/3QAEAAr/wAARCABgAKADASIAAhEBAxEB/8QBogAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoLEAACAQMDAgQDBQUEBAAAAX0BAgMABBEFEiExQQYTUWEHInEUMoGRoQgjQrHBFVLR8CQzYnKCCQoWFxgZGiUmJygpKjQ1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4eLj5OXm5+jp6vHy8/T19vf4+foBAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKCxEAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD+T+iiiv8ASA/DwooooAKKKKACiiigAooopXAKKKKLgFFFFFwCiiimAUUUUAFFFFAH/9D+T+iiiv8AR9ux+HhRSYrqPBfgjxh8RvFVh4I8AabcaxrOpSrBZ2NrG0ks8jHAVFUZNY4jEQo0XXrPlijSlSc5KMTmKK/qU/ZW/wCDV79rT4r6Va+Jf2kvFGnfDS2mGf7Oii/tXU1GOBKsckVvGW46TMy9Clfonb/8GjPwOeJVvPi9rwkA+Yx2Fqq/grF8f99GvzTG+L+TUpckZOXoj2YcPYhn8LFFf2t/Gb/g15/ZE+Afw11n4sfFP45a3o2gaHatdXd9cWlmqRIntjlicBR3OABX88n7FH/BOLXf+CjH7XV98IP2V5dQT4eaZdbrzxFq8cYlt9NBwk80cXyCefGYoV6ZweASPRwHiVluIoTxEG1GPdWMZ5LWUuRan5fZ9qM+1f3Wf8Qi3wEx/wAlf8Qf+ANr/hR/xCLfAQnj4v8AiH/wAtf8K8T/AIjblXZ/cdS4axD0Vj+FPPtRn2r+63/iEV+Av/RXvEP/AIA2v+FN/wCIRb4CY/5K/wCIf/AC1/wo/wCI25X0T+4c+GMTHsfwqZ9qM+1f3W/8Qi3wFx/yV/xB/wAAFr/hSf8AEIt8BP8Aor/iD/wBtP8ACmvG3KvP7hPhquux/CpRX91Df8GjPwIwUh+L2v7uoJsrXH/fIA/mK+Pv2h/+DTb43+FNKudb/Zq+I2n+LZY1Ji0vVbU6ZM+OircrLNCzf74iX3raj4x5JOHU2YcPYhn8LFFf2t/Qi3wFx/yV/xB/wAAFr/hSf8AEIt8BP8Aor/iD/wBtP8ACmvG3KvP7hPhquux/CpRX91Df8GjPwIwUh+L2v7uoJsrXH/fIA/mK+Pv2h/+DTb43+FNKudb/Zq+I2n+LZY1Ji0vVbU6ZM+OircrLNCzf74iX3raj4x5JOHU2YcPYhn8LFFf2t/Qi3wFx/yV/xB/wAAFr/hSf8AEIt8BP8Aor/iD/wBtP8ACmvG3KvP7hPhquux/CpRX91Df8GjPwIwUh+L2v7uoJsrXH/fIA/mK+Pv2h/+DTb43+FNKudb/Zq+I2n+LZY1Ji0vVbU6ZM+OircrLNCzf74iX3raj4x5JOHU2YcPYhn8LFFf2t/Qi3wFx/yV/xB/wAAFr/hSf8AEIt8BP8Aor/iD/wBtP8ACmvG3KvP7hPhquux/CpRX91Df8GjPwIwUh+L2v7uoJsrXH/fIA/mK+Pv2h/+DTb43+FNKudb/Zq+I2n+LZY1Ji0vVbU6ZM+OircrLNCzf74iX3raj4x5JOHU2YcPYhn8LFF" class="navbar-logo" alt="KCCA" />
+        <div class="navbar-title">
+          Clinical Lab Order & Dx Verifier
+          <span>KCCA Health Systems</span>
+        </div>
+      </div>
+      <div class="navbar-tabs">
+        <button class="nav-tab" :class="{active:view==='search'}" @click="view='search'">🔬 Clinical Search</button>
+        <button class="nav-tab" :class="{active:view==='admin'}" @click="view='admin'">⚙️ Admin Portal</button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ═══════════ CLINICAL SEARCH ═══════════ -->
+  <div class="main" x-show="view==='search'" x-cloak>
+
+    <!-- Setup banner (shown until Firebase config is replaced) -->
+    <template x-if="fbConfigPending">
+      <div class="setup-banner">
+        <h3>⚙️ Configuración de Firebase requerida</h3>
+        <ol>
+          <li>Ve a <strong>console.firebase.google.com</strong> → crea un proyecto gratuito</li>
+          <li>Activa <strong>Realtime Database</strong> en modo prueba (o con reglas de seguridad)</li>
+          <li>En <strong>Project Settings → Your apps → Web app</strong>, copia el objeto <code>firebaseConfig</code></li>
+          <li>Pega los valores en el bloque <code>firebaseConfig</code> al inicio de este archivo HTML</li>
+          <li>La app sincronizará en tiempo real entre todos los usuarios del equipo</li>
+        </ol>
+      </div>
+    </template>
+
+    <div class="card">
+      <div class="card-title"><div class="icon">🔍</div>Diagnosis & Lab Search</div>
+      <div class="search-grid">
+        <div class="field" style="position:relative">
+          <label>Diagnosis (ICD-10 Code or Description)</label>
+          <input class="input" type="text" placeholder="Type 3+ characters, e.g. E11 or Diabetes…"
+            x-model="dxQuery" @input.debounce.250ms="onDxInput()"
+            @focus="showDxDrop=dxQuery.length>=3" @click.away="showDxDrop=false" autocomplete="off"/>
+          <div class="autocomplete-box" x-show="showDxDrop" x-cloak>
+            <template x-if="dxSuggestions.length===0"><div class="ac-empty">No ICD-10 matches found.</div></template>
+            <template x-for="item in dxSuggestions" :key="item.code">
+              <div class="autocomplete-item" @click="selectDx(item)">
+                <span class="ac-code" x-text="item.code"></span>
+                <span class="ac-desc" x-text="item.desc"></span>
+              </div>
+            </template>
+          </div>
+        </div>
+        <div class="field">
+          <label>Laboratory Filter</label>
+          <select class="select" x-model="labFilter" @change="runSearch()">
+            <option value="">All Labs</option>
+            <template x-for="lab in allLabNames" :key="lab">
+              <option :value="lab" x-text="lab"></option>
+            </template>
+          </select>
+        </div>
+        <div class="field">
+          <label>&nbsp;</label>
+          <button class="btn btn-primary" style="width:100%" @click="runSearch()">Search</button>
+        </div>
+      </div>
+      <div x-show="selectedDx" class="alert alert-info" style="margin-top:16px;margin-bottom:0">
+        <span>📋</span>
+        <span>Filtering for: <strong x-text="selectedDx?selectedDx.code+' — '+selectedDx.desc:''"></strong>
+          &nbsp;<a href="#" @click.prevent="clearDx()" style="color:var(--teal);font-weight:600">✕ Clear</a></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="results-meta">
+        <div class="card-title" style="margin-bottom:0"><div class="icon">📊</div>Results</div>
+        <span class="results-count" x-text="searchResults.length+' result'+(searchResults.length!==1?'s':'')+' found'"></span>
+      </div>
+      <template x-if="!hasSearched">
+        <div class="empty-state"><div class="empty-icon">🔬</div><h3>Ready to Search</h3><p>Enter a diagnosis code or description — optionally filter by lab — then press Search.</p></div>
+      </template>
+      <template x-if="hasSearched && searchResults.length===0">
+        <div class="empty-state"><div class="empty-icon">🗂️</div><h3>No Results Found</h3><p>Try a different diagnosis or lab filter.</p></div>
+      </template>
+      <template x-if="hasSearched && searchResults.length>0">
+        <div>
+          <template x-for="group in groupedResults" :key="group.bundleName+'__'+group.rows.length">
+            <div style="margin-bottom:20px">
+              <div class="section-label" x-show="group.bundleName">📦 Order Set: <span x-text="group.bundleName"></span></div>
+              <table class="result-table">
+                <thead><tr><th>Laboratory</th><th>Test Name</th><th>Order Code</th><th>Linked Dx (ICD-10)</th><th>Coverage</th></tr></thead>
+                <tbody>
+                  <template x-for="row in group.rows" :key="row.id">
+                    <tr>
+                      <td><span class="badge badge-navy" x-text="row.labName"></span></td>
+                      <td style="font-weight:500" x-text="row.testName"></td>
+                      <td><span class="code-pill" x-text="row.orderCode"></span></td>
+                      <td>
+                        <div style="display:flex;flex-wrap:wrap;gap:5px">
+                          <template x-for="dx in row.dxCodes" :key="dx.code">
+                            <span class="badge" :class="isDxMatch(dx.code)?'badge-green':'badge-teal'" x-text="dx.code"></span>
+                          </template>
+                        </div>
+                      </td>
+                      <td><span class="badge" :class="hasAnyDxMatch(row.dxCodes)?'badge-green':'badge-amber'" x-text="hasAnyDxMatch(row.dxCodes)?'✓ Covered':'— No filter'"></span></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </template>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <!-- ═══════════ ADMIN PORTAL ═══════════ -->
+  <div class="main" x-show="view==='admin'" x-cloak>
+
+    <div class="sub-tabs">
+      <button class="sub-tab" :class="{active:adminTab==='entries'}" @click="adminTab='entries'">🧪 Lab Entries</button>
+      <button class="sub-tab" :class="{active:adminTab==='ordersets'}" @click="adminTab='ordersets'">📦 Order Sets</button>
+      <button class="sub-tab" :class="{active:adminTab==='icd'}" @click="adminTab='icd'">📋 ICD-10 Code Manager</button>
+    </div>
+
+    <!-- ─────────── LAB ENTRIES TAB ─────────── -->
+    <div x-show="adminTab==='entries'">
+
+      <div class="card">
+        <div class="card-title"><div class="icon">➕</div><span x-text="editingId?'Edit Lab Entry':'Add Lab Entry'"></span></div>
+        <template x-if="adminSuccess"><div class="alert alert-green">✅ Entry saved and synced to all users.</div></template>
+
+        <div class="form-grid cols-3">
+          <div class="field" style="position:relative">
+            <label>Laboratory Name *</label>
+            <template x-if="!addingNewLab">
+              <div>
+                <select class="select" x-model="form.labName">
+                  <option value="">— Select a laboratory —</option>
+                  <template x-for="lab in savedLabNames" :key="lab"><option :value="lab" x-text="lab"></option></template>
+                </select>
+                <button type="button" class="btn btn-ghost btn-sm" style="margin-top:8px;width:100%;border-style:dashed;color:var(--teal);border-color:var(--teal)" @click="addingNewLab=true;newLabName='';$nextTick(()=>$refs.newLabInp.focus())">＋ Add a new laboratory</button>
+              </div>
+            </template>
+            <template x-if="addingNewLab">
+              <div style="display:flex;gap:8px;align-items:center">
+                <input x-ref="newLabInp" class="input" type="text" placeholder="Type new laboratory name…" x-model="newLabName" @keydown.enter.prevent="confirmNewLab()" @keydown.escape.prevent="addingNewLab=false" style="flex:1"/>
+                <button type="button" class="btn btn-primary btn-sm" @click="confirmNewLab()">Add</button>
+                <button type="button" class="btn btn-ghost btn-sm" @click="addingNewLab=false">✕</button>
+              </div>
+            </template>
+            <div x-show="form.labName&&!addingNewLab" style="margin-top:8px;display:flex;align-items:center;gap:8px">
+              <span class="badge badge-teal" x-text="'🏥 '+form.labName"></span>
+              <button type="button" style="background:none;border:none;color:var(--slate);cursor:pointer;font-size:12px" @click="form.labName=''">change</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Test Name *</label>
+            <input class="input" type="text" placeholder="e.g. Hemoglobin A1c" x-model="form.testName"/>
+          </div>
+          <div class="field">
+            <label>Proprietary Order Code *</label>
+            <input class="input" type="text" placeholder="e.g. HBA1C, 496, MyTest-01" x-model="form.orderCode"/>
+          </div>
+
+          <div class="field full-col" style="position:relative">
+            <label>Linked ICD-10 Dx Codes *</label>
+            <div class="tag-input" :class="{focused:tagFocused}" @click="$refs.tagInp.focus()">
+              <template x-for="(dx,i) in form.dxCodes" :key="i">
+                <span class="tag">
+                  <span x-text="dx.code+' — '+dx.desc.substring(0,28)+(dx.desc.length>28?'…':'')"></span>
+                  <button @click.stop="removeDxTag(i)">×</button>
+                </span>
+              </template>
+              <input x-ref="tagInp" type="text" placeholder="Type ICD-10 code or description…"
+                x-model="tagQuery" @focus="tagFocused=true;showTagDrop=tagQuery.length>=2"
+                @blur="tagFocused=false;setTimeout(()=>showTagDrop=false,180)"
+                @input.debounce.200ms="onTagInput()" autocomplete="off"/>
+            </div>
+            <div class="autocomplete-box" x-show="showTagDrop" x-cloak>
+              <template x-if="tagSuggestions.length===0"><div class="ac-empty">No ICD-10 matches.</div></template>
+              <template x-for="item in tagSuggestions" :key="item.code">
+                <div class="autocomplete-item" @click="addDxTag(item)">
+                  <span class="ac-code" x-text="item.code"></span>
+                  <span class="ac-desc" x-text="item.desc"></span>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <div class="field full-col">
+            <label>Order Set / Bundle Name <em style="font-weight:400;text-transform:none;font-style:normal;color:#94A3B8">(optional)</em></label>
+            <input class="input" type="text" placeholder="e.g. Anemia Panel, Diabetes Monitoring Bundle" x-model="form.bundleName"/>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:10px;margin-top:20px">
+          <button class="btn btn-primary" :disabled="saving||fbStatus==='error'" @click="saveEntry()">
+            <span x-text="editingId?'💾 Save Changes':'➕ Add Entry'"></span>
+          </button>
+          <button class="btn btn-ghost" @click="resetForm()" x-show="editingId||form.labName">Cancel</button>
+        </div>
+      </div>
+
+      <div class="card" x-show="bundleGroups.length>0">
+        <div class="card-title"><div class="icon">📦</div>Active Order Sets (from Lab Entries)</div>
+        <template x-for="bundle in bundleGroups" :key="bundle.name">
+          <div style="margin-bottom:20px">
+            <div class="section-label" x-text="bundle.name"></div>
+            <template x-for="item in bundle.items" :key="item.id">
+              <div class="bundle-item">
+                <span>🧪</span>
+                <span class="item-name" x-text="item.testName"></span>
+                <span class="badge badge-navy" x-text="item.labName"></span>
+                <span class="item-code" x-text="item.orderCode"></span>
+              </div>
+            </template>
+          </div>
+        </template>
+      </div>
+
+      <div class="card" x-show="orderSets.length>0">
+        <div class="card-title"><div class="icon">📋</div>Order Sets</div>
+        <template x-for="os in orderSets" :key="os.id">
+          <div style="margin-bottom:20px">
+            <div class="section-label" style="display:flex;align-items:center;gap:10px">
+              <span x-text="os.name"></span>
+              <span class="badge badge-teal" x-text="os.icdCode+' — '+os.icdDesc"></span>
+            </div>
+            <template x-for="(lab, i) in os.labs" :key="i">
+              <div class="bundle-item">
+                <span>🧪</span>
+                <span class="item-name" x-text="lab.testName"></span>
+                <span class="badge badge-navy" x-text="lab.labName"></span>
+                <span class="item-code" x-text="lab.orderCode"></span>
+              </div>
+            </template>
+          </div>
+        </template>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><div class="icon">🗂️</div>All Lab Entries (<span x-text="entries.length"></span>)</div>
+        <template x-if="entries.length===0">
+          <div class="empty-state" style="padding:40px"><div class="empty-icon">📝</div><h3>No Entries Yet</h3><p>Add your first lab entry using the form above.</p></div>
+        </template>
+        <div class="entry-list">
+          <template x-for="entry in entries" :key="entry.id">
+            <div class="entry-item">
+              <div class="entry-info">
+                <div class="name" x-text="entry.testName"></div>
+                <div class="sub">
+                  <strong x-text="entry.labName"></strong>&nbsp;·&nbsp;
+                  <span class="code-pill" x-text="entry.orderCode"></span>
+                  <template x-if="entry.bundleName"><span>&nbsp;·&nbsp;<span class="badge badge-teal" x-text="'📦 '+entry.bundleName"></span></span></template>
+                </div>
+                <div class="dx-tags">
+                  <template x-for="dx in entry.dxCodes" :key="dx.code"><span class="badge badge-teal" x-text="dx.code"></span></template>
+                </div>
+              </div>
+              <div style="display:flex;gap:8px">
+                <button class="btn btn-sm btn-ghost" @click="editEntry(entry)">✏️ Edit</button>
+                <button class="btn btn-sm btn-danger" @click="deleteEntry(entry.id)">🗑️</button>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <!-- ─────────── ORDER SETS TAB ─────────── -->
+    <div x-show="adminTab==='ordersets'">
+
+      <div class="card">
+        <div class="card-title">
+          <div class="icon">📦</div>
+          <span x-text="osEditingId ? 'Edit Order Set' : 'Create Order Set'"></span>
+        </div>
+
+        <template x-if="osSuccess"><div class="alert alert-green">✅ Order set saved successfully.</div></template>
+        <template x-if="osError"><div class="alert" style="background:var(--red-l);color:var(--red);border:1px solid #FECACA">⚠️ <span x-text="osError"></span></div></template>
+
+        <div class="form-grid" style="max-width:700px">
+          <!-- Order Set Name -->
+          <div class="field">
+            <label>Order Set Name *</label>
+            <input class="input" type="text" placeholder="e.g. Diabetes Monitoring Panel" x-model="osForm.name"/>
+          </div>
+
+          <!-- ICD-10 Code -->
+          <div class="field" style="position:relative">
+            <label>ICD-10 Code *</label>
+            <input class="input mono" type="text" placeholder="Type 3+ characters to search…"
+              x-model="osIcdQuery"
+              @input.debounce.200ms="onOsIcdInput()"
+              @focus="showOsIcdDrop=osIcdQuery.length>=3"
+              @click.away="showOsIcdDrop=false"
+              autocomplete="off"/>
+            <div class="autocomplete-box" x-show="showOsIcdDrop" x-cloak>
+              <template x-if="osIcdSuggestions.length===0"><div class="ac-empty">No ICD-10 matches found.</div></template>
+              <template x-for="item in osIcdSuggestions" :key="item.code">
+                <div class="autocomplete-item" @click="selectOsIcd(item)">
+                  <span class="ac-code" x-text="item.code"></span>
+                  <span class="ac-desc" x-text="item.desc"></span>
+                </div>
+              </template>
+            </div>
+            <template x-if="osForm.icdCode">
+              <div style="margin-top:6px">
+                <span class="badge badge-teal" x-text="osForm.icdCode+' — '+osForm.icdDesc"></span>
+                <button type="button" style="background:none;border:none;color:var(--slate);cursor:pointer;font-size:12px;margin-left:6px" @click="osForm.icdCode='';osForm.icdDesc='';osIcdQuery=''">change</button>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- Labs in this order set -->
+        <div style="margin-top:20px">
+          <div class="section-label">Labs in this Order Set</div>
+
+          <!-- Existing lab rows -->
+          <template x-for="(lab, idx) in osForm.labs" :key="idx">
+            <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:center;margin-bottom:10px;padding:10px 14px;background:var(--mist);border-radius:var(--radius);border:1px solid var(--border)">
+              <div class="field" style="margin:0">
+                <label style="margin-bottom:4px">Lab Name</label>
+                <select class="select" x-model="lab.labName">
+                  <option value="">— Select —</option>
+                  <template x-for="l in savedLabNames" :key="l"><option :value="l" x-text="l"></option></template>
+                </select>
+              </div>
+              <div class="field" style="margin:0">
+                <label style="margin-bottom:4px">Test Name</label>
+                <input class="input" type="text" placeholder="e.g. Hemoglobin A1c" x-model="lab.testName"/>
+              </div>
+              <div class="field" style="margin:0">
+                <label style="margin-bottom:4px">Order Code</label>
+                <div style="display:flex;gap:6px;align-items:center">
+                  <input class="input mono" type="text" placeholder="e.g. HBA1C" x-model="lab.orderCode" style="width:130px"/>
+                  <button type="button" class="btn btn-sm btn-danger" @click="osRemoveLab(idx)" title="Remove">🗑️</button>
+                </div>
+              </div>
+            </div>
+          </template>
+
+          <button type="button" class="btn btn-ghost btn-sm" style="margin-top:4px;border-style:dashed;color:var(--teal);border-color:var(--teal)" @click="osAddLab()">
+            ＋ Add Lab to Order Set
+          </button>
+        </div>
+
+        <div style="display:flex;gap:10px;margin-top:20px">
+          <button class="btn btn-primary" :disabled="saving||fbStatus==='error'" @click="saveOrderSet()">
+            <span x-text="osEditingId ? '💾 Save Changes' : '➕ Create Order Set'"></span>
+          </button>
+          <button class="btn btn-ghost" @click="resetOsForm()" x-show="osEditingId||osForm.name">Cancel</button>
+        </div>
+      </div>
+
+      <!-- Active Order Sets List -->
+      <div class="card">
+        <div class="card-title"><div class="icon">🗂️</div>Active Order Sets (<span x-text="orderSets.length"></span>)</div>
+
+        <template x-if="orderSets.length===0">
+          <div class="empty-state" style="padding:40px">
+            <div class="empty-icon">📦</div>
+            <h3>No Order Sets Yet</h3>
+            <p>Create your first order set using the form above.</p>
+          </div>
+        </template>
+
+        <div class="entry-list">
+          <template x-for="os in orderSets" :key="os.id">
+            <div style="background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:16px 18px;margin-bottom:10px">
+              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
+                <div style="flex:1">
+                  <div style="font-weight:700;font-size:15px;color:var(--navy)" x-text="os.name"></div>
+                  <div style="margin-top:4px">
+                    <span class="badge badge-teal" x-text="os.icdCode+' — '+os.icdDesc"></span>
+                  </div>
+                  <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px">
+                    <template x-for="(lab, i) in os.labs" :key="i">
+                      <div class="bundle-item" style="margin-bottom:0">
+                        <span>🧪</span>
+                        <span class="item-name" x-text="lab.testName"></span>
+                        <span class="badge badge-navy" x-text="lab.labName"></span>
+                        <span class="item-code" x-text="lab.orderCode"></span>
+                      </div>
+                    </template>
+                  </div>
+                </div>
+                <div style="display:flex;gap:8px;flex-shrink:0">
+                  <button class="btn btn-sm btn-ghost" @click="editOrderSet(os)">✏️ Edit</button>
+                  <button class="btn btn-sm btn-danger" @click="deleteOrderSet(os.id)">🗑️</button>
+                </div>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <!-- ─────────── ICD-10 CODE MANAGER TAB ─────────── -->
+    <div x-show="adminTab==='icd'">
+
+      <div class="card">
+        <div class="card-title">
+          <div class="icon">📋</div>
+          <span x-text="icdEditingCode ? 'Edit ICD-10 Code' : 'Add ICD-10 Code'"></span>
+        </div>
+
+        <template x-if="icdSuccess"><div class="alert alert-green">✅ ICD-10 code saved and synced.</div></template>
+        <template x-if="icdError"><div class="alert" style="background:var(--red-l);color:var(--red);border:1px solid #FECACA">⚠️ <span x-text="icdError"></span></div></template>
+
+        <div class="form-grid" style="max-width:640px">
+          <div class="field">
+            <label>ICD-10 Code *</label>
+            <input class="input mono" type="text" placeholder="e.g. E11.9" x-model="icdForm.code"
+              :readonly="!!icdEditingCode"
+              :style="icdEditingCode?'background:#F8FAFC;color:var(--slate)':''"/>
+            <div x-show="icdEditingCode" style="font-size:11px;color:var(--slate);margin-top:4px">Code cannot be changed while editing.</div>
+          </div>
+          <div class="field">
+            <label>Diagnosis Description *</label>
+            <input class="input" type="text" placeholder="Full diagnosis description" x-model="icdForm.desc"/>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:10px;margin-top:20px">
+          <button class="btn btn-primary" :disabled="saving||fbStatus==='error'" @click="saveIcdCode()">
+            <span x-text="icdEditingCode?'💾 Save Changes':'➕ Add Code'"></span>
+          </button>
+          <button class="btn btn-ghost" @click="resetIcdForm()" x-show="icdEditingCode||icdForm.code">Cancel</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><div class="icon">🗂️</div>ICD-10 Code Library (<span x-text="filteredIcdList.length"></span>)</div>
+
+        <div class="search-bar-row">
+          <input class="input" type="text" placeholder="Search by code or description…" x-model="icdSearch" style="max-width:360px"/>
+          <span class="badge badge-navy" x-text="customIcdCodes.length+' custom'"></span>
+          <span class="badge" style="background:#EDE9FE;color:#5B21B6" x-text="builtInIcdList.length+' built-in'"></span>
+        </div>
+
+        <div style="overflow-x:auto">
+          <table class="icd-table">
+            <thead>
+              <tr>
+                <th style="width:120px">Code</th>
+                <th>Description</th>
+                <th style="width:90px">Source</th>
+                <th style="width:130px">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-for="item in filteredIcdList" :key="item.code">
+                <tr>
+                  <template x-if="icdInlineEdit !== item.code">
+                    <td><span class="code-pill" x-text="item.code"></span></td>
+                  </template>
+                  <template x-if="icdInlineEdit === item.code">
+                    <td><span class="code-pill" x-text="item.code" style="opacity:.6"></span></td>
+                  </template>
+
+                  <template x-if="icdInlineEdit !== item.code">
+                    <td x-text="item.desc"></td>
+                  </template>
+                  <template x-if="icdInlineEdit === item.code">
+                    <td>
+                      <input class="edit-input" type="text" x-model="icdInlineDesc"
+                        @keydown.enter="saveInlineIcd(item.code)"
+                        @keydown.escape="icdInlineEdit=null"/>
+                    </td>
+                  </template>
+
+                  <td>
+                    <span class="source-chip" :class="item.source==='custom'?'source-custom':'source-built-in'"
+                      x-text="item.source==='custom'?'Custom':'Built-in'"></span>
+                  </td>
+
+                  <td>
+                    <template x-if="icdInlineEdit !== item.code">
+                      <div style="display:flex;gap:6px">
+                        <button class="btn btn-sm btn-ghost" @click="startInlineEdit(item)">✏️</button>
+                        <button class="btn btn-sm btn-danger"
+                          :disabled="item.source==='builtin'"
+                          @click="deleteIcdCode(item.code, item.source)">🗑️</button>
+                      </div>
+                    </template>
+                    <template x-if="icdInlineEdit === item.code">
+                      <div style="display:flex;gap:6px">
+                        <button class="btn btn-sm btn-success-outline" @click="saveInlineIcd(item.code)">✓ Save</button>
+                        <button class="btn btn-sm btn-ghost" @click="icdInlineEdit=null">✕</button>
+                      </div>
+                    </template>
+                  </td>
+                </tr>
+              </template>
+              <template x-if="filteredIcdList.length===0">
+                <tr><td colspan="4" style="text-align:center;padding:24px;color:var(--slate)">No codes match your search.</td></tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  /* ── Built-in ICD-10 reference list ─────────────────────────── */
+  const BUILTIN_ICD10 = [
+    {code:"E10.9",  desc:"Type 1 diabetes mellitus without complications"},
+    {code:"E11.9",  desc:"Type 2 diabetes mellitus without complications"},
+    {code:"E11.65", desc:"Type 2 diabetes mellitus with hyperglycemia"},
+    {code:"E11.40", desc:"Type 2 diabetes mellitus with diabetic neuropathy, unspecified"},
+    {code:"E11.311",desc:"Type 2 diabetes with unspecified diabetic retinopathy with macular edema"},
+    {code:"D50.9",  desc:"Iron deficiency anemia, unspecified"},
+    {code:"D51.0",  desc:"Vitamin B12 deficiency anemia due to intrinsic factor deficiency"},
+    {code:"D52.9",  desc:"Folate deficiency anemia, unspecified"},
+    {code:"D64.9",  desc:"Anemia, unspecified"},
+    {code:"D63.1",  desc:"Anemia in chronic kidney disease"},
+    {code:"E03.9",  desc:"Hypothyroidism, unspecified"},
+    {code:"E05.90", desc:"Thyrotoxicosis, unspecified, without thyrotoxic crisis"},
+    {code:"E06.3",  desc:"Autoimmune thyroiditis"},
+    {code:"E04.2",  desc:"Nontoxic multinodular goiter"},
+    {code:"E78.5",  desc:"Hyperlipidemia, unspecified"},
+    {code:"E78.00", desc:"Pure hypercholesterolemia, unspecified"},
+    {code:"E78.1",  desc:"Pure hyperglyceridemia"},
+    {code:"N18.3",  desc:"Chronic kidney disease, stage 3 (moderate)"},
+    {code:"N18.4",  desc:"Chronic kidney disease, stage 4 (severe)"},
+    {code:"N18.6",  desc:"End stage renal disease"},
+    {code:"N39.0",  desc:"Urinary tract infection, site not specified"},
+    {code:"K74.60", desc:"Unspecified cirrhosis of liver"},
+    {code:"K72.10", desc:"Chronic hepatic failure without coma"},
+    {code:"B18.2",  desc:"Chronic viral hepatitis C"},
+    {code:"I10",    desc:"Essential (primary) hypertension"},
+    {code:"I25.10", desc:"Atherosclerotic heart disease of native coronary artery"},
+    {code:"I50.9",  desc:"Heart failure, unspecified"},
+    {code:"I48.91", desc:"Unspecified atrial fibrillation"},
+    {code:"D68.9",  desc:"Coagulation defect, unspecified"},
+    {code:"D69.6",  desc:"Thrombocytopenia, unspecified"},
+    {code:"B20",    desc:"Human immunodeficiency virus [HIV] disease"},
+    {code:"Z21",    desc:"Asymptomatic human immunodeficiency virus [HIV] infection status"},
+    {code:"M32.9",  desc:"Systemic lupus erythematosus, unspecified"},
+    {code:"M06.9",  desc:"Rheumatoid arthritis, unspecified"},
+    {code:"C61",    desc:"Malignant neoplasm of prostate"},
+    {code:"C50.912",desc:"Malignant neoplasm of unspecified site of left female breast"},
+    {code:"C18.9",  desc:"Malignant neoplasm of colon, unspecified"},
+    {code:"E87.1",  desc:"Hypo-osmolality and hyponatremia"},
+    {code:"E87.5",  desc:"Hyperkalemia"},
+    {code:"E83.51", desc:"Hypocalcemia"},
+    {code:"E83.52", desc:"Hypercalcemia"},
+    {code:"E55.9",  desc:"Vitamin D deficiency, unspecified"},
+    {code:"E50.9",  desc:"Vitamin A deficiency, unspecified"},
+    {code:"N91.2",  desc:"Amenorrhea, unspecified"},
+    {code:"E28.2",  desc:"Polycystic ovarian syndrome"},
+    {code:"E29.1",  desc:"Testicular hypofunction"},
+    {code:"Z13.6",  desc:"Encounter for screening for cardiovascular disorders"},
+    {code:"Z00.00", desc:"Encounter for general adult medical exam without abnormal findings"},
+  ];
+
+  const SEED_ENTRIES = [
+    {id:"seed-1",labName:"Quest Diagnostics",testName:"Hemoglobin A1c",orderCode:"QD-HBA1C-496",dxCodes:[{code:"E11.9",desc:"Type 2 diabetes mellitus without complications"},{code:"E10.9",desc:"Type 1 diabetes mellitus without complications"},{code:"E11.65",desc:"Type 2 diabetes mellitus with hyperglycemia"}],bundleName:"Diabetes Monitoring Panel"},
+    {id:"seed-2",labName:"Quest Diagnostics",testName:"Fasting Glucose",orderCode:"QD-GLU-082",dxCodes:[{code:"E11.9",desc:"Type 2 diabetes mellitus without complications"},{code:"E11.65",desc:"Type 2 diabetes mellitus with hyperglycemia"}],bundleName:"Diabetes Monitoring Panel"},
+    {id:"seed-3",labName:"Quest Diagnostics",testName:"Urine Microalbumin",orderCode:"QD-MALB-739",dxCodes:[{code:"E11.9",desc:"Type 2 diabetes mellitus without complications"},{code:"N18.3",desc:"Chronic kidney disease, stage 3 (moderate)"}],bundleName:"Diabetes Monitoring Panel"},
+    {id:"seed-4",labName:"Labcorp",testName:"CBC with Differential",orderCode:"LC-CBC-005",dxCodes:[{code:"D64.9",desc:"Anemia, unspecified"},{code:"D50.9",desc:"Iron deficiency anemia, unspecified"},{code:"D69.6",desc:"Thrombocytopenia, unspecified"}],bundleName:"Anemia Panel"},
+    {id:"seed-5",labName:"Labcorp",testName:"Serum Iron & TIBC",orderCode:"LC-IRON-018",dxCodes:[{code:"D50.9",desc:"Iron deficiency anemia, unspecified"},{code:"D64.9",desc:"Anemia, unspecified"}],bundleName:"Anemia Panel"},
+    {id:"seed-6",labName:"BioReference",testName:"TSH",orderCode:"BR-TSH-201",dxCodes:[{code:"E03.9",desc:"Hypothyroidism, unspecified"},{code:"E05.90",desc:"Thyrotoxicosis, unspecified, without thyrotoxic crisis"}],bundleName:"Thyroid Function Panel"},
+    {id:"seed-7",labName:"Quest Diagnostics",testName:"Lipid Panel",orderCode:"QD-LIP-300",dxCodes:[{code:"E78.5",desc:"Hyperlipidemia, unspecified"},{code:"I10",desc:"Essential (primary) hypertension"}],bundleName:""},
+    {id:"seed-8",labName:"Labcorp",testName:"Comprehensive Metabolic Panel",orderCode:"LC-CMP-010",dxCodes:[{code:"N18.3",desc:"Chronic kidney disease, stage 3 (moderate)"},{code:"I10",desc:"Essential (primary) hypertension"}],bundleName:""},
+    {id:"seed-9",labName:"BioReference",testName:"Vitamin D, 25-Hydroxy",orderCode:"BR-VD25-415",dxCodes:[{code:"E55.9",desc:"Vitamin D deficiency, unspecified"}],bundleName:""},
+  ];
+
+  function app() {
+    return {
+      /* nav */
+      view: "search",
+      adminTab: "entries",
+
+      /* Firebase state */
+      fbReady: false,
+      fbStatus: "connecting",          // "connecting" | "connected" | "error"
+      fbStatusMsg: "Conectando con Firebase…",
+      fbConfigPending: false,
+      saving: false,
+
+      /* search */
+      dxQuery:"", selectedDx:null, dxSuggestions:[], showDxDrop:false,
+      labFilter:"", searchResults:[], hasSearched:false,
+
+      /* lab entries form */
+      editingId:null,
+      form:{labName:"",testName:"",orderCode:"",dxCodes:[],bundleName:""},
+      tagQuery:"", tagSuggestions:[], showTagDrop:false, tagFocused:false,
+      adminSuccess:false, addingNewLab:false, newLabName:"",
+      entries:[],
+      customLabs:[],
+
+      /* ICD-10 manager */
+      icdForm:{code:"",desc:""},
+      icdEditingCode:null,
+      icdSuccess:false, icdError:"",
+      icdSearch:"",
+      icdInlineEdit:null, icdInlineDesc:"",
+      customIcdCodes:[],
+      builtInOverrides:{},
+
+      /* Order Sets */
+      orderSets:[],
+      osEditingId:null,
+      osForm:{name:"",icdCode:"",icdDesc:"",labs:[]},
+      osIcdQuery:"", osIcdSuggestions:[], showOsIcdDrop:false,
+      osSuccess:false, osError:"",
+
+      /* ─────────── init ─────────── */
+      init() {
+        // Detect if config is still the placeholder
+        this.fbConfigPending = (typeof window._fb === false);
+
+        if (this.fbConfigPending) {
+          // Firebase not configured yet → fall back to localStorage
+          this.fbStatus    = "error";
+          this.fbStatusMsg = "Firebase no configurado — usando almacenamiento local";
+          this._loadFromLocalStorage();
+          return;
+        }
+
+        // Wait for Firebase module to signal readiness
+        const tryConnect = () => {
+          if (!window._fb) {
+            setTimeout(tryConnect, 200);
+            return;
+          }
+          this.fbStatus    = "connecting";
+          this.fbStatusMsg = "Conectando con Firebase…";
+          this._subscribeAll();
+        };
+
+        window.addEventListener("firebase-ready", tryConnect, {once:true});
+        if (window._fb) tryConnect(); // already ready
+      },
+
+      /* ─────────── Firebase subscriptions ─────────── */
+      _subscribeAll() {
+        // entries
+        window._fb.listen("kcca/entries", data => {
+          this.fbStatus    = "connected";
+          this.fbStatusMsg = "Sincronizado · Firebase Realtime DB";
+          this.entries     = data ? Object.values(data) : this._seedIfEmpty();
+        });
+
+        // custom labs
+        window._fb.listen("kcca/customLabs", data => {
+          this.customLabs = data || [];
+        });
+
+        // custom ICD codes
+        window._fb.listen("kcca/customIcd", data => {
+          this.customIcdCodes = data ? Object.values(data) : [];
+        });
+
+        // built-in description overrides
+        window._fb.listen("kcca/icdOverrides", data => {
+          this.builtInOverrides = data || {};
+        });
+
+        // order sets
+        window._fb.listen("kcca/orderSets", data => {
+          this.orderSets = data ? Object.values(data) : [];
+        });
+      },
+
+      // Called once when entries node is empty → seed with demo data
+      _seedIfEmpty() {
+        const obj = {};
+        SEED_ENTRIES.forEach(e => { obj[e.id] = e; });
+        window._fb.set("kcca/entries", obj).catch(console.error);
+        return SEED_ENTRIES;
+      },
+
+      /* ─────────── localStorage fallback ─────────── */
+      _loadFromLocalStorage() {
+        const s = localStorage.getItem("kcca_entries");
+        this.entries = s ? JSON.parse(s) : JSON.parse(JSON.stringify(SEED_ENTRIES));
+        const cl    = localStorage.getItem("kcca_custom_labs");
+        this.customLabs = cl ? JSON.parse(cl) : [];
+        const ci    = localStorage.getItem("kcca_custom_icd");
+        this.customIcdCodes = ci ? JSON.parse(ci) : [];
+        const ov    = localStorage.getItem("kcca_icd_overrides");
+        this.builtInOverrides = ov ? JSON.parse(ov) : {};
+        const os    = localStorage.getItem("kcca_order_sets");
+        this.orderSets = os ? JSON.parse(os) : [];
+      },
+
+      _persistLocal() {
+        localStorage.setItem("kcca_entries",    JSON.stringify(this.entries));
+        localStorage.setItem("kcca_custom_labs",JSON.stringify(this.customLabs||[]));
+        localStorage.setItem("kcca_custom_icd", JSON.stringify(this.customIcdCodes));
+        localStorage.setItem("kcca_icd_overrides",JSON.stringify(this.builtInOverrides));
+        localStorage.setItem("kcca_order_sets", JSON.stringify(this.orderSets));
+      },
+
+      /* ─────────── Generic persist (Firebase or local) ─────────── */
+      async _persist() {
+        if (this.fbConfigPending || !window._fb) {
+          this._persistLocal();
+          return;
+        }
+        this.saving = true;
+        try {
+          // Convert entries array → keyed object for Firebase
+          const entriesObj = {};
+          this.entries.forEach(e => { entriesObj[e.id] = e; });
+
+          const icdObj = {};
+          this.customIcdCodes.forEach(x => { icdObj[x.code.replace(/\./g,'_')] = x; });
+
+          await Promise.all([
+            window._fb.set("kcca/entries",       entriesObj),
+            window._fb.set("kcca/customLabs",     this.customLabs || []),
+            window._fb.set("kcca/customIcd",      icdObj),
+            window._fb.set("kcca/icdOverrides",   this.builtInOverrides),
+            window._fb.set("kcca/orderSets",      this._orderSetsObj()),
+          ]);
+        } catch(err) {
+          console.error("Firebase write error:", err);
+          this.fbStatus    = "error";
+          this.fbStatusMsg = "Error al guardar — " + err.message;
+        } finally {
+          this.saving = false;
+        }
+      },
+
+      /* ── Merged ICD-10 list ─────────────────────────────────── */
+      get mergedIcdList() {
+        const builtins = BUILTIN_ICD10.map(x => ({
+          code: x.code,
+          desc: this.builtInOverrides[x.code] ?? x.desc,
+          source: "builtin",
+        }));
+        const customs = this.customIcdCodes.map(x => ({...x, source:"custom"}));
+        const map = {};
+        builtins.forEach(x => map[x.code] = x);
+        customs.forEach(x => map[x.code] = x);
+        return Object.values(map).sort((a,b) => a.code.localeCompare(b.code));
+      },
+
+      get builtInIcdList() { return BUILTIN_ICD10; },
+
+      get filteredIcdList() {
+        const q = this.icdSearch.trim().toLowerCase();
+        if (!q) return this.mergedIcdList;
+        return this.mergedIcdList.filter(x =>
+          x.code.toLowerCase().includes(q) || x.desc.toLowerCase().includes(q));
+      },
+
+      /* ── ICD-10 manager actions ─────────────────────────────── */
+      async saveIcdCode() {
+        this.icdError = "";
+        const code = this.icdForm.code.trim().toUpperCase();
+        const desc = this.icdForm.desc.trim();
+        if (!code || !desc) { this.icdError = "Both Code and Description are required."; return; }
+
+        if (this.icdEditingCode) {
+          const isBuiltin = BUILTIN_ICD10.some(x => x.code === this.icdEditingCode);
+          if (isBuiltin) {
+            this.builtInOverrides[this.icdEditingCode] = desc;
+          } else {
+            const idx = this.customIcdCodes.findIndex(x => x.code === this.icdEditingCode);
+            if (idx > -1) this.customIcdCodes[idx].desc = desc;
+          }
+          this.icdEditingCode = null;
+        } else {
+          const exists = this.mergedIcdList.some(x => x.code === code);
+          if (exists) { this.icdError = `Code "${code}" already exists.`; return; }
+          this.customIcdCodes.push({code, desc});
+        }
+
+        await this._persist();
+        this.icdForm = {code:"",desc:""};
+        this.icdSuccess = true;
+        setTimeout(() => this.icdSuccess = false, 3000);
+      },
+
+      resetIcdForm() {
+        this.icdEditingCode = null;
+        this.icdForm = {code:"",desc:""};
+        this.icdError = "";
+      },
+
+      startInlineEdit(item) {
+        this.icdInlineEdit = item.code;
+        this.icdInlineDesc = item.desc;
+      },
+
+      async saveInlineIcd(code) {
+        const desc = this.icdInlineDesc.trim();
+        if (!desc) return;
+        const isBuiltin = BUILTIN_ICD10.some(x => x.code === code);
+        if (isBuiltin) {
+          this.builtInOverrides[code] = desc;
+        } else {
+          const idx = this.customIcdCodes.findIndex(x => x.code === code);
+          if (idx > -1) this.customIcdCodes[idx].desc = desc;
+        }
+        this.icdInlineEdit = null;
+        await this._persist();
+      },
+
+      async deleteIcdCode(code, source) {
+        if (source === "builtin") {
+          alert(`"${code}" is a built-in code — edit its description instead.`);
+          return;
+        }
+        if (!confirm(`Delete ICD-10 code "${code}"?`)) return;
+        this.customIcdCodes = this.customIcdCodes.filter(x => x.code !== code);
+        await this._persist();
+      },
+
+      /* ── Search ─────────────────────────────────────────────── */
+      onDxInput() {
+        const q = this.dxQuery.trim().toLowerCase();
+        if (q.length < 3) { this.showDxDrop=false; return; }
+        this.dxSuggestions = this.mergedIcdList.filter(x =>
+          x.code.toLowerCase().includes(q) || x.desc.toLowerCase().includes(q)).slice(0,12);
+        this.showDxDrop = true;
+        if (this.selectedDx && this.dxQuery !== this.selectedDx.code+" — "+this.selectedDx.desc)
+          this.selectedDx = null;
+      },
+
+      selectDx(item) { this.selectedDx=item; this.dxQuery=item.code+" — "+item.desc; this.showDxDrop=false; this.runSearch(); },
+      clearDx() { this.selectedDx=null; this.dxQuery=""; this.showDxDrop=false; this.runSearch(); },
+      closeDropdowns() { this.showDxDrop=false; this.showTagDrop=false; },
+
+      runSearch() {
+        this.hasSearched=true;
+        let pool = [...this.entries];
+        if (this.labFilter) pool = pool.filter(e=>e.labName===this.labFilter);
+        if (this.selectedDx) pool = pool.filter(e=>e.dxCodes.some(d=>d.code===this.selectedDx.code));
+        this.searchResults = pool;
+      },
+
+      isDxMatch(code) { return this.selectedDx && this.selectedDx.code===code; },
+      hasAnyDxMatch(dxCodes) { return this.selectedDx && dxCodes.some(d=>d.code===this.selectedDx.code); },
+
+      get groupedResults() {
+        const g={};
+        for (const r of this.searchResults) {
+          const k=r.bundleName||"__u__";
+          if (!g[k]) g[k]={bundleName:r.bundleName||"",rows:[]};
+          g[k].rows.push(r);
+        }
+        return Object.values(g).sort((a,b)=>{ if(!a.bundleName&&b.bundleName)return 1; if(a.bundleName&&!b.bundleName)return -1; return a.bundleName.localeCompare(b.bundleName); });
+      },
+
+      get allLabNames() { return [...new Set(this.entries.map(e=>e.labName))].sort(); },
+
+      get savedLabNames() {
+        const f=[...this.entries.map(e=>e.labName),...(this.customLabs||[])];
+        return [...new Set(f)].sort();
+      },
+
+      async confirmNewLab() {
+        const name=this.newLabName.trim(); if(!name)return;
+        if (!this.customLabs) this.customLabs=[];
+        if (!this.customLabs.includes(name)) {
+          this.customLabs.push(name);
+          await this._persist();
+        }
+        this.form.labName=name; this.addingNewLab=false; this.newLabName="";
+      },
+
+      /* ── Tag autocomplete ─────────────────────────────────── */
+      onTagInput() {
+        const q=this.tagQuery.trim().toLowerCase();
+        if (q.length<2){this.showTagDrop=false;return;}
+        const already=new Set(this.form.dxCodes.map(d=>d.code));
+        this.tagSuggestions=this.mergedIcdList.filter(x=>
+          !already.has(x.code)&&(x.code.toLowerCase().includes(q)||x.desc.toLowerCase().includes(q))).slice(0,10);
+        this.showTagDrop=true;
+      },
+
+      addDxTag(item) {
+        if (!this.form.dxCodes.find(d=>d.code===item.code))
+          this.form.dxCodes.push({code:item.code,desc:item.desc});
+        this.tagQuery=""; this.showTagDrop=false; this.$refs.tagInp.focus();
+      },
+      removeDxTag(i) { this.form.dxCodes.splice(i,1); },
+
+      /* ── Save lab entry ─────────────────────────────────────── */
+      async saveEntry() {
+        if (!this.form.labName.trim()||!this.form.testName.trim()||!this.form.orderCode.trim()||this.form.dxCodes.length===0) {
+          alert("Please fill in Lab Name, Test Name, Order Code, and at least one Dx Code."); return;
+        }
+        if (this.editingId) {
+          const idx=this.entries.findIndex(e=>e.id===this.editingId);
+          if (idx>-1) this.entries[idx]={id:this.editingId,...this.form,dxCodes:[...this.form.dxCodes]};
+        } else {
+          this.entries.push({id:"entry-"+Date.now(),...this.form,dxCodes:[...this.form.dxCodes]});
+        }
+        await this._persist();
+        this.resetForm();
+        this.adminSuccess=true; setTimeout(()=>this.adminSuccess=false,3000);
+      },
+
+      editEntry(entry) {
+        this.editingId=entry.id;
+        this.form={labName:entry.labName,testName:entry.testName,orderCode:entry.orderCode,dxCodes:[...entry.dxCodes],bundleName:entry.bundleName||""};
+        window.scrollTo({top:0,behavior:"smooth"});
+      },
+
+      async deleteEntry(id) {
+        if (!confirm("Delete this entry?")) return;
+        this.entries=this.entries.filter(e=>e.id!==id);
+        await this._persist();
+        if (this.editingId===id) this.resetForm();
+      },
+
+      resetForm() {
+        this.editingId=null;
+        this.form={labName:"",testName:"",orderCode:"",dxCodes:[],bundleName:""};
+        this.tagQuery=""; this.addingNewLab=false; this.newLabName="";
+      },
+
+      get bundleGroups() {
+        const g={};
+        for (const e of this.entries.filter(e=>e.bundleName)) {
+          if (!g[e.bundleName]) g[e.bundleName]={name:e.bundleName,items:[]};
+          g[e.bundleName].items.push(e);
+        }
+        return Object.values(g).sort((a,b)=>a.name.localeCompare(b.name));
+      },
+
+      /* ── Order Sets helpers ──────────────────────────────────── */
+      _orderSetsObj() {
+        const obj = {};
+        this.orderSets.forEach(os => { obj[os.id] = os; });
+        return obj;
+      },
+
+      onOsIcdInput() {
+        const q = this.osIcdQuery.trim().toLowerCase();
+        if (q.length < 3) { this.showOsIcdDrop = false; return; }
+        this.osIcdSuggestions = this.mergedIcdList.filter(x =>
+          x.code.toLowerCase().includes(q) || x.desc.toLowerCase().includes(q)).slice(0, 12);
+        this.showOsIcdDrop = true;
+      },
+
+      selectOsIcd(item) {
+        this.osForm.icdCode = item.code;
+        this.osForm.icdDesc = item.desc;
+        this.osIcdQuery = item.code + " — " + item.desc;
+        this.showOsIcdDrop = false;
+      },
+
+      osAddLab() {
+        this.osForm.labs.push({ labName:"", testName:"", orderCode:"" });
+      },
+
+      osRemoveLab(idx) {
+        this.osForm.labs.splice(idx, 1);
+      },
+
+      async saveOrderSet() {
+        this.osError = "";
+        if (!this.osForm.name.trim()) { this.osError = "Order Set Name is required."; return; }
+        if (!this.osForm.icdCode) { this.osError = "Please select an ICD-10 code."; return; }
+        if (this.osForm.labs.length === 0) { this.osError = "Add at least one lab to this order set."; return; }
+        for (const lab of this.osForm.labs) {
+          if (!lab.labName || !lab.testName.trim() || !lab.orderCode.trim()) {
+            this.osError = "Each lab row must have a Lab Name, Test Name, and Order Code."; return;
+          }
+        }
+        if (this.osEditingId) {
+          const idx = this.orderSets.findIndex(os => os.id === this.osEditingId);
+          if (idx > -1) this.orderSets[idx] = { id: this.osEditingId, ...this.osForm, labs: [...this.osForm.labs.map(l=>({...l}))] };
+        } else {
+          this.orderSets.push({ id: "os-" + Date.now(), ...this.osForm, labs: [...this.osForm.labs.map(l=>({...l}))] });
+        }
+        await this._persist();
+        this.resetOsForm();
+        this.osSuccess = true;
+        setTimeout(() => this.osSuccess = false, 3000);
+      },
+
+      editOrderSet(os) {
+        this.osEditingId = os.id;
+        this.osForm = { name: os.name, icdCode: os.icdCode, icdDesc: os.icdDesc, labs: os.labs.map(l=>({...l})) };
+        this.osIcdQuery = os.icdCode + " — " + os.icdDesc;
+        this.showOsIcdDrop = false;
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      },
+
+      async deleteOrderSet(id) {
+        if (!confirm("Delete this order set?")) return;
+        this.orderSets = this.orderSets.filter(os => os.id !== id);
+        await this._persist();
+        if (this.osEditingId === id) this.resetOsForm();
+      },
+
+      resetOsForm() {
+        this.osEditingId = null;
+        this.osForm = { name:"", icdCode:"", icdDesc:"", labs:[] };
+        this.osIcdQuery = "";
+        this.osError = "";
+        this.showOsIcdDrop = false;
+      },
+    };
+  }
+  </script>
+</body>
+</html>
